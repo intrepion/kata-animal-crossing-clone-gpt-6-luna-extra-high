@@ -1,0 +1,27 @@
+const installment=use(fixture(10.2,10.1,{loan:2500,bells:1700}));
+installment.phone('home');installment.pageAction('do','pay');
+A.equal(installment.snapshot().loan,1500);
+A.equal(installment.snapshot().bells,700);
+A.match(installment.el('world-toast').textContent,/Paid 1,000 Bells/);
+installment.pageAction('do','pay');
+A.equal(installment.snapshot().loan,800);
+A.equal(installment.snapshot().bells,0);
+A.match(installment.el('world-toast').textContent,/Paid 700 Bells/);
+installment.pageAction('do','pay');
+A.equal(installment.snapshot().loan,800);
+A.match(installment.el('world-toast').textContent,/Save up/);
+
+const fullShop=use(fixture(17.2,8.45,{bells:500,inventory:{apple:20}}));
+fullShop.press('KeyE');fullShop.option(/buy medicine/i);
+A.equal(fullShop.snapshot().bells,500);
+A.ok(!fullShop.snapshot().inventory.medicine);
+A.match(fullShop.el('world-toast').textContent,/pockets are full/i);
+A.equal(fullShop.event('keydown',{code:'Enter'}),true);
+A.equal(fullShop.el('dialogue-box').hidden,true);
+const land=use(fixture(7.5,10.2,{selectedTool:'rod'}));
+A.equal(land.event('keydown',{code:'Space',repeat:true}),true);
+A.doesNotMatch(land.el('world-toast').textContent,/shoreline|cast your line/);
+land.press('Space');
+A.match(land.el('world-toast').textContent,/shoreline/);
+A.equal(land.snapshot().tools.rod,initial.tools.rod);
+console.log('PASS installment payment, full-pocket purchase, dialog and repeat-input guards');
