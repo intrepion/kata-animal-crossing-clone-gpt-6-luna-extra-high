@@ -9,10 +9,11 @@ const map=createCoverageMap({});
 const ctxMethods='arc arcTo beginPath bezierCurveTo clearRect closePath drawImage ellipse fill fillRect fillText lineTo moveTo quadraticCurveTo restore rotate save setTransform stroke translate'.split(' ');
 function boot(saved,spec={}){
  let now=100, raf, next=0, calls=0, wide=900;
+ const painted=[];
  const tasks=new Map(), elements=new Map(), wnd=new Map(), storage=new Map(), saveKey='mosswharf-new-horizons-v2';
  if(saved!==undefined) storage.set(saveKey,typeof saved==='string'?saved:JSON.stringify(saved));
  const ctx=Object.fromEntries(ctxMethods.map(n=>[n,()=>{calls++}]));
- Object.assign(ctx,{measureText:x=>({width:String(x).length*7}),createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})});
+ Object.assign(ctx,{fillText(text){calls++;painted.push({text,font:this.font});},measureText:x=>({width:String(x).length*7}),createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})});
  function attrs(txt){return Object.fromEntries([...txt.matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)].map(m=>[m[1],m[2]??m[3]??m[4]??'']));}
  class E{
   constructor(tag='div',a={},label=''){
@@ -56,12 +57,12 @@ function boot(saved,spec={}){
  const m=/^\.tool-slot\[data-tool="([^"]+)"\]$/.exec(s);A.ok(m,s);return toolSlots.find(e=>e.dataset.tool===m[1])||null;}};
  const win={devicePixelRatio:spec.ratio??1,addEventListener(n,f){A.ok(!wnd.has(n));wnd.set(n,f);}};
  class I {constructor(){this.complete=!!spec.image;this.naturalWidth=spec.image?512:0;this.naturalHeight=this.naturalWidth;}}
- class D extends Date { constructor(...a){super(...(a.length?a:['2026-11-29T12:00:00Z']));} static now(){return 1760000000000+now;} }
+ class D extends Date { constructor(...a){super(...(a.length?a:[spec.date??'2026-11-29T12:00:00Z']));} static now(){return 1760000000000+now;} }
  const sandbox=vm.createContext({window:win,document:doc,Element:E,Image:I,Date:D,performance:{now:()=>now},
  structuredClone, requestAnimationFrame:f=>{A.equal(raf,undefined);raf=f;return 1;},
  setTimeout:(f,ms)=>{const id=++next;tasks.set(id,[now+ms,f]);return id;},clearTimeout:id=>tasks.delete(id),
  localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>{if(spec.denied)throw Error('readonly');storage.set(k,v);}}});
- vm.runInContext('Math.random=()=>0.25',sandbox);
+ vm.runInContext(`Math.random=()=>${JSON.stringify(spec.random??0.25)}`,sandbox);
  vm.runInContext(js,sandbox,{timeout:3000});
  const el=id=>{const x=elements.get(id);A.ok(x,'missing '+id);return x;};
  const event=(n,p={})=>{const cb=wnd.get(n);A.ok(cb,n);let prevented=false;cb({target:el('world'),preventDefault(){prevented=true},...p});return prevented;};
@@ -72,7 +73,7 @@ function boot(saved,spec={}){
  const phone=page=>{if(!el('screen-overlay').hidden)press('Escape');click('phone-button');const b=doc.querySelectorAll('.phone-apps [data-page]').find(x=>x.dataset.page===page);A.ok(b,page);b.fire('click');};
  const option=re=>{const b=el('dialogue-options').children.find(x=>re.test(x.textContent));A.ok(b,'missing '+re+' in '+el('dialogue-options').children.map(x=>x.textContent));b.fire('click');};
  const pageAction=(tag,id)=>{const b=el('panel-content').querySelectorAll('[data-'+tag+']').find(x=>x.dataset[tag]===id);A.ok(b,'missing '+tag+':'+id);A.equal(b.disabled,false);b.fire('click');};
- return {el,event,press,snapshot,click,advance,phone,option,pageAction,view:w=>{wide=w;event('resize')},calls:()=>calls,coverage:sandbox.__coverage__};
+ return {painted,el,event,press,snapshot,click,advance,phone,option,pageAction,season:()=>season.textContent,dpad:dir=>doc.querySelectorAll('.dpad button').find(x=>x.dataset.move===dir),input:()=>doc.createElement('input'),closePanel:()=>doc.querySelectorAll('[data-close]')[0].fire('click'),view:w=>{wide=w;event('resize')},calls:()=>calls,coverage:sandbox.__coverage__};
 }
 const scenarios=[];
 function use(s,spec){const b=boot(s,spec);scenarios.push(b);return b;}
@@ -165,6 +166,173 @@ penniless.press('Escape');penniless.phone('home');penniless.pageAction('do','pay
 const roomPoor=use(fixture(10.2,10.1,{bells:20,loan:0}));roomPoor.phone('home');roomPoor.pageAction('do','upgrade');A.equal(roomPoor.snapshot().homeLevel,1);A.match(roomPoor.el('world-toast').textContent,/Save .* Bells/);
 const legacy=use({inventory:{apple:3},player:{x:7.2},islandName:'Alder'});const repaired=legacy.snapshot();
 A.equal(repaired.inventory.apple,3);A.equal(repaired.inventory.branch,5);A.equal(repaired.player.y,10.1);A.deepEqual(repaired.picked,[]);
+
+const payment=use(fixture(12,8.2,{bells:2000,loan:1300}));
+payment.press('KeyE'); A.match(payment.el('dialogue-text').textContent,/Resident Services/);
+payment.option(/craft something/i); A.match(payment.el('phone-title').textContent,/DIY/);
+payment.press('Escape'); payment.press('KeyE'); payment.option(/home loan/i);
+payment.pageAction('do','pay'); A.equal(payment.snapshot().loan,300); A.match(payment.el('world-toast').textContent,/Paid 1,000/);
+payment.pageAction('do','pay'); A.equal(payment.snapshot().loan,0);
+payment.press('Escape'); payment.press('KeyE'); payment.option(/plan a room addition/i); A.match(payment.el('phone-title').textContent,/Home/);
+payment.press('Escape'); payment.press('KeyE'); payment.option(/do today/i);
+A.match(payment.el('dialogue-text').textContent,/fossils/);
+const duringDialogue=payment.snapshot().player;
+payment.press('KeyW'); payment.advance(4); A.deepEqual(payment.snapshot().player,duringDialogue);
+A.equal(payment.event('keydown',{code:'Enter'}),true); A.equal(payment.el('dialogue-box').hidden,true);
+payment.press('KeyE'); payment.option(/all set/i); A.equal(payment.el('dialogue-box').hidden,true);
+
+lender.advance(2); A.equal(lender.snapshot().homeLevel,2);
+for(const tool of ['axe','shovel','rod','net']) {
+ for(const image of [false,true]) {
+  const artist=use(fixture(8,11,{selectedTool:tool}),{image}); const calls=artist.calls();
+  artist.advance(2); A.ok(artist.calls()>calls); A.equal(artist.snapshot().selectedTool,tool);
+ }
+}
+const shore=use(fixture(21,13,{selectedTool:'rod'}));
+shore.press('Space'); A.match(shore.el('world-toast').textContent,/cast your line/);
+const inland=use(fixture(16,11,{selectedTool:'rod'}));
+inland.press('Space'); A.match(inland.el('world-toast').textContent,/water|river|shore/);
+
+const pond=use(fixture(6,6.8,{selectedTool:'rod'})); pond.press('Space');
+A.match(pond.el('world-toast').textContent,/cast your line/);
+const repeatCatch=use(fixture(12.8,8.1,{selectedTool:'rod',notices:{...initial.notices,caught:true}}));
+repeatCatch.press('Space'); repeatCatch.advance(59); repeatCatch.press('Space');
+A.equal(repeatCatch.snapshot().inventory.fish,1); A.equal(repeatCatch.snapshot().miles,initial.miles);
+const crowdedRod=use(fixture(12.8,8.1,{selectedTool:'rod',inventory:{apple:20,branch:0,shell:0}}));
+crowdedRod.press('Space'); crowdedRod.advance(60); crowdedRod.press('Space');
+A.equal(crowdedRod.snapshot().inventory.fish||0,0); A.equal(crowdedRod.snapshot().tools.rod,initial.tools.rod);
+const crowdedNet=use(fixture(7.3,7.6,{selectedTool:'net',inventory:{apple:20,branch:0,shell:0}}));
+crowdedNet.press('Space'); A.match(crowdedNet.el('world-toast').textContent,/full/);
+A.equal(crowdedNet.snapshot().tools.net,initial.tools.net);
+const crowdedFossil=use(fixture(10,5,{selectedTool:'shovel',inventory:{apple:20,branch:0,shell:0}}));
+crowdedFossil.press('KeyE'); A.match(crowdedFossil.el('world-toast').textContent,/full/);
+A.equal(crowdedFossil.snapshot().tools.shovel,initial.tools.shovel);
+const crowdedRock=use(fixture(7,7,{selectedTool:'shovel',inventory:{apple:20,branch:0,shell:0}}));
+crowdedRock.press('KeyE'); A.match(crowdedRock.el('world-toast').textContent,/full/);
+A.equal(crowdedRock.snapshot().tappedRocks['rock-0'],undefined);
+rock.advance(6); nearFossil.advance(2); cooldown.advance(2);
+const noDrop=use(fixture(21,13),{random:.9}); noDrop.press('KeyE'); noDrop.advance(3);
+A.equal(noDrop.snapshot().fruitDrops.length,3);
+A.ok(noDrop.snapshot().fruitDrops.every(item=>item.item==='coconut'));
+
+for(const [date,symbol] of [['2026-03-21T12:00:00Z','🌸'],['2026-07-10T12:00:00Z','☀️'],['2026-10-10T12:00:00Z','🍂'],['2026-12-06T12:00:00Z','❄️']]){
+ const season=use(undefined,{date,ratio:0}); season.advance(3);
+ A.equal(season.el('world').width,900);
+ A.equal(season.el('clock').textContent,'9:12 AM'); season.advance(1,2_520_000); A.equal(season.el('clock').textContent,'12:00 PM');
+ A.equal(season.season(),symbol);
+}
+const input=use(undefined);
+const startInput=input.snapshot().player;
+input.event('keydown',{code:'KeyD'}); input.advance(3); input.event('blur');
+const afterBlur=input.snapshot().player; A.notDeepEqual(afterBlur,startInput); input.advance(4); A.deepEqual(input.snapshot().player,afterBlur);
+input.event('keydown',{code:'Tab',repeat:true}); A.equal(input.el('screen-overlay').hidden,true);
+input.click('dismiss-note'); A.equal(input.el('start-note').classList.contains('fade'),true);
+
+const field=use(fixture(8,11));
+const beforePad=field.snapshot().player;
+const west=field.dpad('left');
+west.fire('pointerdown',{pointerId:1}); A.ok(west.classList.contains('pressed'));
+field.advance(4); west.fire('pointercancel',{pointerId:1});
+const afterPad=field.snapshot().player; A.ok(afterPad.x<beforePad.x); A.ok(!west.classList.contains('pressed'));
+field.advance(4); A.deepEqual(field.snapshot().player,afterPad);
+field.phone('pockets'); west.fire('pointerdown',{pointerId:1}); field.advance(4);
+west.fire('lostpointercapture',{pointerId:1}); A.deepEqual(field.snapshot().player,afterPad);
+field.closePanel(); A.ok(field.el('screen-overlay').hidden);
+field.event('keydown',{code:'KeyD',target:field.input()}); field.advance(4); A.deepEqual(field.snapshot().player,afterPad);
+field.click('phone-button'); A.ok(!field.el('screen-overlay').hidden);
+field.click('phone-button'); A.ok(field.el('screen-overlay').hidden);
+field.click('talk-button');
+const firstDonation=use(fixture(5.2,8.1,{inventory:{...initial.inventory,fossil:1}}));
+firstDonation.press('KeyE'); firstDonation.option(/^Donate 1 fossil$/);
+A.match(firstDonation.el('dialogue-text').textContent,/1 fossil in the collection/);
+const otherDonation=use(fixture(5.2,8.1,{donatedFossils:1,inventory:{...initial.inventory,fossil:1}}));
+otherDonation.press('KeyE'); otherDonation.option(/^Donate 1 fossil$/);
+A.equal(otherDonation.snapshot().donatedFossils,2);
+A.equal(otherDonation.snapshot().miles,initial.miles);
+const branch=use(fixture(9,10.6)); branch.click('talk-button');
+A.equal(branch.snapshot().inventory.branch,initial.inventory.branch+1);
+A.ok(branch.snapshot().picked.includes('branch-0'));
+const secondShell=use(fixture(6.8,14.2,{notices:{...initial.notices,shells:true}}));
+secondShell.click('talk-button'); A.equal(secondShell.snapshot().miles,initial.miles);
+const merchant=use(fixture(17.2,7.3,{inventory:{apple:20,branch:0,shell:0}}));
+merchant.click('talk-button'); merchant.option(/buy medicine/i); A.match(merchant.el('world-toast').textContent,/full/);
+A.equal(merchant.snapshot().bells,initial.bells); merchant.option(/never mind/i); A.equal(merchant.el('dialogue-box').hidden,true);
+const services=use(fixture(12.8,7)); services.click('talk-button'); A.match(services.el('dialogue-text').textContent,/Resident Services/);
+const door=use(fixture(8.1,10.5)); door.click('talk-button'); A.match(door.el('phone-title').textContent,/Home/);
+const dryFire=use(fixture(21,13,{facing:'right',inventory:{...initial.inventory,campfire:1}}));
+dryFire.phone('pockets'); dryFire.pageAction('place','campfire'); A.match(dryFire.el('world-toast').textContent,/clear patch/);
+A.equal(dryFire.snapshot().inventory.campfire,1); A.deepEqual(dryFire.snapshot().furniture,[]);
+const lowWood=use(fixture(8,11,{inventory:{apple:0,wood:0,branch:0,shell:0}}));
+lowWood.phone('diy');
+A.ok(lowWood.el('panel-content').querySelectorAll('[data-craft]').every(button=>button.disabled));
+
+const hiddenSurface=use(); hiddenSurface.view(0);
+A.equal(hiddenSurface.el('world').width,900);
+hiddenSurface.view(1100); A.equal(hiddenSurface.el('world').width,1100);
+const earlyEvening=use(undefined,{ratio:3});
+earlyEvening.advance(1,(17*60-552)*15000); A.equal(earlyEvening.el('clock').textContent,'5:00 PM');
+A.equal(earlyEvening.el('weather-label').textContent,'Clear skies'); A.equal(earlyEvening.el('world').width,1800);
+const bridger=use(fixture(11.45+Math.sin((9.2-2.5)*.43)*3.05-1,9.2));
+bridger.event('keydown',{code:'ArrowRight'}); bridger.advance(22); bridger.event('keyup',{code:'ArrowRight'});
+A.ok(bridger.snapshot().player.x>13,'bridge permits crossing the river');
+const bank=use(fixture(11.45+Math.sin((8.2-2.5)*.43)*3.05-.75,8.2));
+const bankStart=bank.snapshot().player;
+bank.event('keydown',{code:'ArrowRight'}); bank.advance(9); bank.event('keyup',{code:'ArrowRight'});
+A.equal(bank.snapshot().player.x,bankStart.x,'the river without a bridge blocks movement');
+const longSeller=use(fixture(17.2,8.45,{inventory:{...initial.inventory,campfire:1,shell:1},notices:{...initial.notices,sold:true}}));
+longSeller.click('talk-button'); longSeller.option(/sell pocket/i);
+A.equal(longSeller.snapshot().inventory.campfire,1);
+A.equal(longSeller.snapshot().inventory.shell,0);
+A.equal(longSeller.snapshot().miles,initial.miles);
+const veteranBug=use(fixture(7.3,7.6,{selectedTool:'net',notices:{...initial.notices,caught:true}}));
+veteranBug.click('use-tool'); A.equal(veteranBug.snapshot().inventory.butterfly,1);
+A.equal(veteranBug.snapshot().miles,initial.miles);
+const pointAlreadyHere=use(fixture(8,11)); const pointStart=pointAlreadyHere.snapshot().player;
+pointAlreadyHere.el('world').fire('pointerdown',{button:0,clientX:450,clientY:331.5});
+pointAlreadyHere.advance(3); A.deepEqual(pointAlreadyHere.snapshot().player,pointStart);
+
+const once=use(fixture(8,11,{inventory:{apple:0,branch:5,wood:3,shell:0}}));
+once.phone('diy');
+const onlyCampfire=once.el('panel-content').querySelectorAll('[data-craft]').find(button=>button.dataset.craft==='campfire');
+A.ok(onlyCampfire&&!onlyCampfire.disabled);
+onlyCampfire.fire('click');
+const crafted=once.snapshot();
+onlyCampfire.fire('click'); // A delayed callback from the replaced recipe must not spend twice.
+A.deepEqual(once.snapshot().inventory,crafted.inventory);
+A.equal(once.snapshot().stats.crafted,crafted.stats.crafted);
+once.press('Escape'); once.phone('pockets');
+const onlyPlace=once.el('panel-content').querySelectorAll('[data-place]').find(button=>button.dataset.place==='campfire');
+A.ok(onlyPlace&&!onlyPlace.disabled); onlyPlace.fire('click'); onlyPlace.fire('click');
+A.equal(once.snapshot().furniture.length,1);
+
+const finalPayment=use(fixture(8,11,{bells:300000,loan:100}));
+finalPayment.phone('home');
+const payAgain=finalPayment.el('panel-content').querySelectorAll('[data-do]').find(button=>button.dataset.do==='pay');
+payAgain.fire('click'); payAgain.fire('click');
+A.equal(finalPayment.snapshot().bells,299900);
+A.match(finalPayment.el('world-toast').textContent,/Visit Tilly/);
+const buildAgain=finalPayment.el('panel-content').querySelectorAll('[data-do]').find(button=>button.dataset.do==='upgrade');
+buildAgain.fire('click');
+const upgraded=finalPayment.snapshot();
+buildAgain.fire('click');
+A.equal(finalPayment.snapshot().homeLevel,2);
+A.equal(finalPayment.snapshot().bells,upgraded.bells);
+A.match(finalPayment.el('world-toast').textContent,/Pay off your current home loan/);
+
+
+const twoTrees=use(fixture(6.5,3.6,{selectedTool:'axe'}));
+twoTrees.click('use-tool');
+A.equal(twoTrees.snapshot().choppedTrees['tree-2'],1);
+A.equal(twoTrees.snapshot().choppedTrees['tree-1'],undefined);
+const onceShaken=use(fixture(3,5,{shakenTrees:{'tree-0':1760000000100}}));
+onceShaken.advance(2); onceShaken.click('talk-button');
+A.equal(onceShaken.snapshot().fruitDrops.length,0);
+onceShaken.advance(1,10_050);
+onceShaken.click('talk-button');
+A.equal(onceShaken.snapshot().fruitDrops.filter(d=>d.item==='apple').length,3);
+const glittering=use(fixture(7,7,{tappedRocks:{'rock-0':1}}));
+glittering.advance(2);
+A.ok(glittering.painted.some(mark=>mark.text==='✦'&&mark.font==='13px sans-serif'));
 
 for(const x of scenarios){
  const cov=x.coverage['game.ts'];for(const k of ['statementMap','fnMap','branchMap'])A.equal(JSON.stringify(cov[k]),JSON.stringify(i.lastFileCoverage()[k]));map.merge(x.coverage);
